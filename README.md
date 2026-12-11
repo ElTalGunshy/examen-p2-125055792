@@ -31,16 +31,18 @@ El ingreso de cada venta es `cantidad x precio_unitario`. El ticket promedio de 
 3. Levantar todo con un solo comando:
    `docker compose up --build -d`
 4. Comprobar el ambiente:
-   `docker exec -u hadoop hadoop hadoop version`
-   `docker exec -u hadoop hadoop ssh localhost "echo conexion sin contrasena"`
-5. Correr el job MapReduce (como usuario hadoop):
-   `docker exec -u hadoop hadoop hadoop jar $HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-*.jar -input /data/input/ventas_125055792.csv -output /data/output/resultado -mapper mapper.py -reducer reducer.py -file mapreduce/mapper.py -file mapreduce/reducer.py`
-   Nota: antes hay que copiar `mapper.py` y `reducer.py` al contenedor o montarlos; el comando `-file` los sube al job desde la ruta donde se ejecuta.
-6. Ver el resultado: `cat salida/part-00000`
+   `docker compose exec -u hadoop hadoop hadoop version`
+   `docker compose exec -u hadoop hadoop ssh localhost "echo conexion sin contrasena"`
+5. Copiar el mapper y el reducer al contenedor y correr el job MapReduce (como usuario hadoop):
+   `docker cp mapreduce/mapper.py hadoop:/home/hadoop/mapper.py`
+   `docker cp mapreduce/reducer.py hadoop:/home/hadoop/reducer.py`
+   `docker compose exec -u hadoop -w /home/hadoop hadoop bash -c 'time hadoop jar $HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-*.jar -input /data/input/ventas_125055792.csv -output /data/output/resultado -mapper mapper.py -reducer reducer.py -file mapper.py -file reducer.py'`
+   Nota: las comillas simples de `bash -c '...'` son importantes para que `$HADOOP_HOME` se expanda dentro del contenedor y no en la terminal del host. Si `salida/resultado` ya existe de una corrida anterior, hay que borrarlo antes con `rm -rf salida/resultado`, porque Hadoop no sobreescribe la carpeta de salida.
+6. Ver el resultado: `cat salida/resultado/part-00000`
 7. Resolver lo mismo en secuencial y comparar tiempos:
    `time python3 mapreduce/secuencial.py datos/ventas_125055792.csv > salida/secuencial.txt`
 8. Cargar los resultados en la base de datos:
-   `DATABASE_URL=postgresql://datamart:datamart@localhost:5432/datamart python3 scripts/cargar_resultados.py salida/part-00000`
+   `DATABASE_URL=postgresql://datamart:datamart@localhost:5432/datamart python3 scripts/cargar_resultados.py salida/resultado/part-00000`
 9. Probar la API: `curl http://localhost:8000/resultados` y `curl http://localhost:8000/resultados/T001`
 10. Comprobar persistencia: `docker compose down && docker compose up -d` y volver a pedir `GET /resultados`; los datos siguen ahí porque viven en el volumen nombrado `pgdata`.
 
@@ -52,14 +54,17 @@ Verificación local con una muestra de 20,000 registros (semilla 125055792), Had
 - Tiempo del script secuencial: 0.04 s
 - Los dos resultados son idénticos (24 tiendas, mismo ticket promedio en cada una).
 
-Pendiente de la corrida real en la laptop (dataset completo de 5 millones de registros). Se anotan aquí después de correr el paso 5 y el paso 7 con `time`:
+Corrida completa en la laptop (Dell Inspiron 3505, AMD Ryzen 7, 8 GB de RAM, Docker Desktop con WSL2), 2026-12-10, dataset completo de 5,000,000 de registros (336 MB, generado en 53.109 s con la semilla 125055792):
 
-- Tiempo del job MapReduce (Hadoop Streaming): pendiente
-- Tiempo del script secuencial: pendiente
+- Tiempo del job MapReduce (Hadoop Streaming): 33.97 s (5,000,001 registros de entrada, 24 grupos, 24 registros de salida en `salida/resultado/part-00000`)
+- Tiempo del script secuencial: 8.64 s (8.755 s de tiempo real)
+- Los dos resultados son idénticos (24 tiendas, mismo ticket promedio en cada una). Ejemplo: T001 con ticket promedio 8140.51 y 208166 registros.
+- Carga a PostgreSQL: 24 registros insertados en la tabla `resultados`; la API respondió `GET /resultados` y `GET /resultados/T001`.
+- Persistencia comprobada: después de un reinicio completo de la computadora, `docker compose up -d` levantó los tres servicios y `GET /resultados/T001` devolvió los mismos datos, porque viven en el volumen nombrado `pgdata`.
 
 ## Comparativa (Parte C2)
 
-Pendiente de redactar con los tiempos reales de la corrida completa. La idea a comprobar: con un archivo de 400 MB en una sola máquina, el script secuencial puede ser más rápido que MapReduce porque el job paga el arranque de la JVM, la lectura por bloques y la fase de ordenado (shuffle), mientras el secuencial lee el archivo una sola vez en un solo proceso. MapReduce conviene cuando el volumen ya no cabe cómodo en una máquina o el trabajo se reparte en un clúster.
+Con el dataset completo de 5 millones de registros (336 MB) en una sola laptop, el script secuencial fue más rápido que MapReduce: 8.64 s contra 33.97 s, casi 4 veces más rápido, y los dos dieron exactamente los mismos 24 resultados. La diferencia está en los costos fijos del job: Hadoop paga el arranque de la JVM, repartir el trabajo en 11 tareas de map, ordenar los 5 millones de pares intermedios en la fase de shuffle y escribir la salida, mientras el secuencial lee el archivo una sola vez en un solo proceso y no paga nada de eso. Con 400 MB el archivo cabe cómodo en la máquina y no hay nada que repartir, así que MapReduce no gana. MapReduce conviene cuando el volumen ya no cabe cómodo en una sola máquina o cuando el trabajo se reparte en un clúster con varios nodos, donde el paralelismo sí compensa esos costos fijos.
 
 ## Teoría (Parte E)
 
