@@ -1,0 +1,49 @@
+# docker-compose.yml — Pipeline de datos contenerizado (Examen Segundo Parcial)
+# Se levanta todo con: docker compose up --build -d
+services:
+  hadoop:
+    build: ./hadoop
+    container_name: hadoop
+    hostname: hadoop
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+      - "2222:22"
+    volumes:
+      # El dataset se monta como volumen de solo lectura, no se copia en la imagen.
+      - ./datos:/data/input:ro
+      - ./salida:/data/output
+    networks:
+      - datamart
+
+  db:
+    image: postgres:16
+    container_name: db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-datamart}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-datamart}
+      POSTGRES_DB: ${POSTGRES_DB:-datamart}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - datamart
+
+  api:
+    build: ./api
+    container_name: api
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-datamart}:${POSTGRES_PASSWORD:-datamart}@db:5432/${POSTGRES_DB:-datamart}
+    ports:
+      - "8000:8000"
+    networks:
+      - datamart
+
+volumes:
+  pgdata:
+
+networks:
+  datamart:

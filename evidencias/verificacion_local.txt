@@ -1,0 +1,7 @@
+Verificacion local (muestra de 20,000 registros, semilla 125055792)
+Fecha: 2026-12-10
+Hadoop 3.4.1 standalone con Java 11 (misma version que el Dockerfile, salvo Java 17 en el contenedor)
+- Job Hadoop Streaming real: 10.83 s
+- Script secuencial: 0.04 s
+- Resultado: la salida del job (part-00000) es IDENTICA a la del script secuencial (diff sin diferencias), 24 tiendas.
+Nota: en esta muestra pequena el secuencial es mas rapido porque el job paga el arranque de la JVM y la fase de ordenado. Los tiempos del dataset completo (5 millones de registros) se miden en la laptop con Docker.

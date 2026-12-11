@@ -1,0 +1,11 @@
+# El dataset NO se sube al repositorio (penalizacion de -5 en la rubrica)
+*.csv
+# Credenciales reales
+.env
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Datos y salidas locales
+datos/
+salida/
